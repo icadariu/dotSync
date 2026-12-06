@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
         with:
           # Latest stable Go, so stdlib security fixes arrive without bumping go.mod.
           go-version: 'stable'
@@ -49,10 +49,10 @@ jobs:
         run: go test -race -count=1 ./...
 
       - name: Vulnerability check
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
       - name: Release config check
         # Repos that don't release have no .goreleaser.yaml.
         if: hashFiles('.goreleaser.yaml') != ''
         # Exact version from tools/go.mod, the same one release.yml publishes with.
-        run: go run github.com/goreleaser/goreleaser/v2@v2.20.2 check
+        run: go run github.com/goreleaser/goreleaser/v2@v2.20.3 check
