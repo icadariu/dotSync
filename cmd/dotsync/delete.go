@@ -11,6 +11,7 @@ import (
 
 	"github.com/icadariu/dotSync/internal/config"
 	"github.com/icadariu/dotSync/internal/diff"
+	"github.com/icadariu/dotSync/internal/linker"
 	"github.com/icadariu/dotSync/internal/prompt"
 )
 
@@ -93,7 +94,7 @@ func runDelete(_ *cobra.Command, args []string) error {
 	return unlinkIfSymlink(target, id)
 }
 
-// ownLink reports whether e.Dst is a symlink pointing exactly at e.Src. When it
+// ownLink reports whether e.Dst is a symlink leading to e.Src. When it
 // is not, why says so in words (empty when dst does not exist at all).
 func ownLink(e config.Entry) (own bool, why string, err error) {
 	info, err := os.Lstat(e.Dst)
@@ -110,7 +111,7 @@ func ownLink(e config.Entry) (own bool, why string, err error) {
 	if err != nil {
 		return false, "", fmt.Errorf("could not read link %s: %w", e.Dst, err)
 	}
-	if target != e.Src {
+	if !linker.PointsTo(e.Dst, e.Src) {
 		return false, fmt.Sprintf("points to %s, not %s", target, e.Src), nil
 	}
 	return true, "", nil

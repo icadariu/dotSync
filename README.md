@@ -210,7 +210,7 @@ when a displaced file was backed up, or `(was -> <old target>)` when a symlink w
 
 Removes the symlinks at `dst` for the given entry IDs (all entries if none)
 without touching the config or `src`. A link is removed only if it points at
-the entry's `src`; real files and foreign links are left in place with a note.
+the entry's `src` (directly, by a relative path, or through a symlinked directory); real files and foreign links are left in place with a note.
 Asks for confirmation unless `--force`. With `--restore`, the newest backup `<dst><backup_suffix>` (never `.1` and older) is moved
 back to `dst`; it is refused if owned by another user. Exits 1 if any entry failed; the rest are still processed.
 

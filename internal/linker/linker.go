@@ -146,6 +146,36 @@ func untrusted(path string, parent bool) string {
 	return ""
 }
 
+// PointsTo reports whether dst is a symlink that leads to src: its target,
+// made absolute against dst's directory, equals src, or names the same base
+// in the same directory once parent symlinks are resolved. The last
+// component is never resolved, so a link to whatever src itself links to
+// is not ours.
+func PointsTo(dst, src string) bool {
+	target, err := os.Readlink(dst)
+	if err != nil {
+		return false
+	}
+	if !filepath.IsAbs(target) {
+		dir := filepath.Dir(dst)
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real // the kernel resolves .. after following dir symlinks; Join alone is lexical
+		}
+		target = filepath.Join(dir, target)
+	}
+	target = filepath.Clean(target)
+	src = filepath.Clean(src)
+	if target == src {
+		return true
+	}
+	if filepath.Base(target) != filepath.Base(src) {
+		return false
+	}
+	td, err1 := filepath.EvalSymlinks(filepath.Dir(target))
+	sd, err2 := filepath.EvalSymlinks(filepath.Dir(src))
+	return err1 == nil && err2 == nil && td == sd
+}
+
 func inspectResolved(e config.Entry, srcInfo os.FileInfo, suffix string, count int) Result {
 	info, err := os.Lstat(e.Dst)
 	if os.IsNotExist(err) {
@@ -159,7 +189,7 @@ func inspectResolved(e config.Entry, srcInfo os.FileInfo, suffix string, count i
 	var oldTarget string
 	if info.Mode()&os.ModeSymlink != 0 {
 		if target, err := os.Readlink(e.Dst); err == nil {
-			if target == e.Src {
+			if PointsTo(e.Dst, e.Src) {
 				return Result{Entry: e, Status: StatusOK}
 			}
 			oldTarget = target

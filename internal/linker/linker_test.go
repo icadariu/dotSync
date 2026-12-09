@@ -1040,3 +1040,103 @@ func TestPlan_BackupCount2_OldestSlotMessage(t *testing.T) {
 		t.Errorf("oldest slot free: message must not warn, got %v", results)
 	}
 }
+
+// ---- PointsTo ----
+
+func TestPointsTo(t *testing.T) {
+	mk := func(t *testing.T) (root string) {
+		t.Helper()
+		root = t.TempDir()
+		for _, d := range []string{"home", "repo", "other"} {
+			if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, f := range []string{"repo/f", "other/g"} {
+			if err := os.WriteFile(filepath.Join(root, f), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root
+	}
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, root string) (dst, src string)
+		want  bool
+	}{
+		{"absolute exact target", func(t *testing.T, root string) (string, string) {
+			src := filepath.Join(root, "repo/f")
+			dst := filepath.Join(root, "home/l")
+			_ = os.Symlink(src, dst)
+			return dst, src
+		}, true},
+		{"relative target", func(t *testing.T, root string) (string, string) {
+			dst := filepath.Join(root, "home/l")
+			_ = os.Symlink("../repo/f", dst)
+			return dst, filepath.Join(root, "repo/f")
+		}, true},
+		{"through symlinked parent dir", func(t *testing.T, root string) (string, string) {
+			_ = os.Symlink(filepath.Join(root, "repo"), filepath.Join(root, "home/dots"))
+			dst := filepath.Join(root, "home/l")
+			_ = os.Symlink(filepath.Join(root, "home/dots/f"), dst)
+			return dst, filepath.Join(root, "repo/f")
+		}, true},
+		{"link to what src itself links to", func(t *testing.T, root string) (string, string) {
+			src := filepath.Join(root, "repo/s")
+			_ = os.Symlink(filepath.Join(root, "other/g"), src)
+			dst := filepath.Join(root, "home/l")
+			_ = os.Symlink(filepath.Join(root, "other/g"), dst)
+			return dst, src
+		}, false},
+		{"relative .. from a symlinked dst dir", func(t *testing.T, root string) (string, string) {
+			_ = os.MkdirAll(filepath.Join(root, "other/deep"), 0o755)
+			_ = os.WriteFile(filepath.Join(root, "other/f"), []byte("x"), 0o644)
+			_ = os.WriteFile(filepath.Join(root, "home/f"), []byte("x"), 0o644)
+			_ = os.Symlink(filepath.Join(root, "other/deep"), filepath.Join(root, "home/sub"))
+			dst := filepath.Join(root, "home/sub/l")
+			_ = os.Symlink("../f", dst)
+			return dst, filepath.Join(root, "home/f")
+		}, false},
+		{"different file", func(t *testing.T, root string) (string, string) {
+			dst := filepath.Join(root, "home/l")
+			_ = os.Symlink(filepath.Join(root, "other/g"), dst)
+			return dst, filepath.Join(root, "repo/f")
+		}, false},
+		{"regular file", func(t *testing.T, root string) (string, string) {
+			return filepath.Join(root, "other/g"), filepath.Join(root, "other/g")
+		}, false},
+		{"missing dst", func(t *testing.T, root string) (string, string) {
+			return filepath.Join(root, "home/none"), filepath.Join(root, "repo/f")
+		}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := mk(t)
+			dst, src := tt.setup(t, root)
+			if got := linker.PointsTo(dst, src); got != tt.want {
+				t.Errorf("PointsTo(%s, %s) = %v, want %v", dst, src, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlan_RelativeLinkToSrc_OK(t *testing.T) {
+	env := testenv.New(t)
+	env.WriteRepo(map[string]string{"files/.zshrc": "# zsh\n"})
+	env.MakeSymlink("../repo/files/.zshrc", ".zshrc")
+	e := entry(env, "files/.zshrc", ".zshrc")
+	if r := linker.Plan([]config.Entry{e}); len(r) != 1 || r[0].Status != linker.StatusOK {
+		t.Errorf("expected StatusOK, got %v", r)
+	}
+}
+
+func TestPlan_LinkThroughSymlinkedParent_OK(t *testing.T) {
+	env := testenv.New(t)
+	env.WriteRepo(map[string]string{"files/.zshrc": "# zsh\n"})
+	env.MakeSymlink(filepath.Join(env.RepoDir, "files"), "dots")
+	env.MakeSymlink(filepath.Join(env.HomeDir, "dots/.zshrc"), ".zshrc")
+	e := entry(env, "files/.zshrc", ".zshrc")
+	if r := linker.Plan([]config.Entry{e}); len(r) != 1 || r[0].Status != linker.StatusOK {
+		t.Errorf("expected StatusOK, got %v", r)
+	}
+}
