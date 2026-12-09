@@ -155,7 +155,7 @@ Two entries with the same `dst` are an error: the first one is applied, the late
 |--------|---------|
 | `= unchanged` | Symlink already correct |
 | `+ create` | Symlink will be created |
-| `~ relink` | Existing dst is a symlink pointing to the wrong target — shows old → new target, then repoints to src |
+| `~ relink` | Existing dst is a symlink pointing to the wrong target — shows old -> new target, then repoints to src |
 | `~ replace` | Existing dst is a regular file or directory — backed up and replaced with a symlink |
 | `! error` | Source missing or unreadable |
 
@@ -163,7 +163,7 @@ Two entries with the same `dst` are an error: the first one is applied, the late
 
 ```
 ~ relink     /home/me/.zshrc
-  /home/me/dotfiles/old/.zshrc → /home/me/dotfiles/new/.zshrc
+  /home/me/dotfiles/old/.zshrc -> /home/me/dotfiles/new/.zshrc
 old mode 120000
 new mode 120000
 ```

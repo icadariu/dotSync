@@ -273,7 +273,7 @@ loop:
 				def = 'n'
 			}
 			ch, err := prompt.Confirm(
-				fmt.Sprintf("%s → %s", diff.Escape(r.Entry.Dst), diff.Escape(r.Entry.Src)),
+				fmt.Sprintf("%s -> %s", diff.Escape(r.Entry.Dst), diff.Escape(r.Entry.Src)),
 				[]rune{'y', 'n', 'a', 'q'}, def,
 			)
 			if err != nil {
@@ -361,7 +361,7 @@ loop:
 			continue
 		}
 		if err := os.Symlink(e.Src, e.Dst); err != nil {
-			fmt.Fprintf(os.Stderr, "symlink %s → %s: %v\n", diff.Escape(e.Dst), diff.Escape(e.Src), diff.Escape(err.Error()))
+			fmt.Fprintf(os.Stderr, "symlink %s -> %s: %v\n", diff.Escape(e.Dst), diff.Escape(e.Src), diff.Escape(err.Error()))
 			failed++
 			continue
 		}

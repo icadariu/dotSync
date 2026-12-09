@@ -71,7 +71,7 @@ func runPlan(_ *cobra.Command, args []string) error {
 		case linker.StatusRelink:
 			changes++
 			fmt.Fprintf(&buf, "[%d] %s     %s\n", id, color.Yellow("~ relink"), diff.Escape(r.Entry.Dst))
-			fmt.Fprintf(&buf, "    %s → %s\n", diff.Escape(r.OldTarget), diff.Escape(r.Entry.Src))
+			fmt.Fprintf(&buf, "    %s -> %s\n", diff.Escape(r.OldTarget), diff.Escape(r.Entry.Src))
 			if r.Message != "" {
 				fmt.Fprint(&buf, color.Diff(r.Message))
 			}

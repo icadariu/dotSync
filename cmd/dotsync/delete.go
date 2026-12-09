@@ -72,7 +72,7 @@ func runDelete(_ *cobra.Command, args []string) error {
 
 	if !deleteForce {
 		ch, err := prompt.Confirm(
-			fmt.Sprintf("delete entry %d (%s → %s)?", target.ID, target.Src, target.Dst),
+			fmt.Sprintf("delete entry %d (%s -> %s)?", target.ID, target.Src, target.Dst),
 			[]rune{'y', 'n'}, 'n',
 		)
 		if err != nil {
