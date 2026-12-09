@@ -12,6 +12,7 @@ import (
 
 	"github.com/icadariu/dotSync/internal/config"
 	"github.com/icadariu/dotSync/internal/diff"
+	"github.com/icadariu/dotSync/internal/linker"
 	"github.com/icadariu/dotSync/internal/prompt"
 )
 
@@ -131,7 +132,7 @@ func runAdd(cmd *cobra.Command, args []string) error {
 		}
 		fmt.Printf("added %d: %s -> %s\n", len(cfg.Entries), diff.Escape(resolvedSrc), diff.Escape(resolvedDst))
 		if _, err := os.Lstat(resolvedDst); err == nil {
-			if target, _ := os.Readlink(resolvedDst); target != resolvedSrc {
+			if !linker.PointsTo(resolvedDst, resolvedSrc) {
 				fmt.Fprintf(os.Stderr, "warning: %s already exists; apply will move it to a backup\n", diff.Escape(resolvedDst))
 			}
 		}

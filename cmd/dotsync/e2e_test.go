@@ -2926,3 +2926,62 @@ func TestHandleHelpFlag(t *testing.T) {
 		})
 	}
 }
+
+// pointsToSetup registers entry 1 (repo/files/.zshrc -> home/.zshrc) without linking.
+func pointsToSetup(t *testing.T) (env *testenv.Env, src, dst string) {
+	t.Helper()
+	env = testenv.New(t)
+	env.WriteRepo(map[string]string{"files/.zshrc": "# zsh\n", "files/other": "o\n"})
+	t.Setenv("DOTSYNC_CONFIG", env.ConfigPath)
+	src = filepath.Join(env.RepoDir, "files/.zshrc")
+	dst = filepath.Join(env.HomeDir, ".zshrc")
+	env.WriteConfig([]config.Entry{{ID: 1, Src: src, Dst: dst}})
+	return env, src, dst
+}
+
+func TestE2E_Unlink_RelativeLinkToSrc_Removed(t *testing.T) {
+	env, _, _ := pointsToSetup(t)
+	env.MakeSymlink("../repo/files/.zshrc", ".zshrc")
+	rootCmd.SetArgs([]string{"unlink", "--force", "1"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("unlink: %v", err)
+	}
+	env.AssertNotExist(t, ".zshrc")
+}
+
+func TestE2E_Delete_LinkThroughSymlinkedParent_Removed(t *testing.T) {
+	env, _, _ := pointsToSetup(t)
+	env.MakeSymlink(filepath.Join(env.RepoDir, "files"), "dots")
+	env.MakeSymlink(filepath.Join(env.HomeDir, "dots/.zshrc"), ".zshrc")
+	rootCmd.SetArgs([]string{"delete", "--force", "1"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	env.AssertNotExist(t, ".zshrc")
+}
+
+func TestE2E_Unlink_LinkToOtherFile_Kept(t *testing.T) {
+	env, _, _ := pointsToSetup(t)
+	foreign := filepath.Join(env.RepoDir, "files/other")
+	env.MakeSymlink(foreign, ".zshrc")
+	rootCmd.SetArgs([]string{"unlink", "--force", "1"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("unlink: %v", err)
+	}
+	env.AssertSymlink(t, ".zshrc", foreign)
+}
+
+func TestE2E_Add_RelativeLinkToSrc_NoExistsWarning(t *testing.T) {
+	env, src, dst := pointsToSetup(t)
+	env.WriteConfig(nil)
+	env.MakeSymlink("../repo/files/.zshrc", ".zshrc")
+	rootCmd.SetArgs([]string{"add", src, dst})
+	var err error
+	stderr := captureStderr(func() { err = rootCmd.Execute() })
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if strings.Contains(stderr, "already exists") {
+		t.Errorf("unexpected warning: %q", stderr)
+	}
+}
