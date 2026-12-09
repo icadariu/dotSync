@@ -791,7 +791,7 @@ func TestE2E_Plan_RelinkOnWrongSymlink(t *testing.T) {
 	if strings.Contains(out, "~ replace") {
 		t.Errorf("plan must not show ~ replace when dst is already a symlink:\n%s", out)
 	}
-	wantTargetLine := fmt.Sprintf("    %s → %s", wrongTarget, src)
+	wantTargetLine := fmt.Sprintf("    %s -> %s", wrongTarget, src)
 	if !strings.Contains(out, wantTargetLine) {
 		t.Errorf("plan should show old→new target line %q, got:\n%s", wantTargetLine, out)
 	}
