@@ -1554,6 +1554,62 @@ func TestE2E_Add_Adopt_MovesAndLinks(t *testing.T) {
 	}
 }
 
+// A private file adopted into the repo is one git add away from being
+// committed, so adopt warns; a normal file gets no warning.
+func TestE2E_Add_Adopt_WarnsOnPrivateFile(t *testing.T) {
+	for _, tc := range []struct {
+		mode os.FileMode
+		warn bool
+	}{{0o600, true}, {0o644, false}} {
+		t.Run(tc.mode.String(), func(t *testing.T) {
+			env := testenv.New(t)
+			t.Setenv("DOTSYNC_CONFIG", env.ConfigPath)
+			env.WriteHome(map[string]string{".netrc": "machine x\n"})
+			dst := filepath.Join(env.HomeDir, ".netrc")
+			if err := os.Chmod(dst, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			src := filepath.Join(env.RepoDir, "netrc/.netrc")
+			rootCmd.SetArgs([]string{"add", "--adopt", src, "~/.netrc"})
+			var execErr error
+			errOut := captureStderr(func() { execErr = rootCmd.Execute() })
+			if execErr != nil {
+				t.Fatalf("add --adopt: %v", execErr)
+			}
+			want := fmt.Sprintf("warning: %s is private (mode %04o); it now lives in %s, keep it out of git", dst, tc.mode, src)
+			if got := strings.Contains(errOut, want); got != tc.warn {
+				t.Errorf("warning present = %v, want %v; stderr:\n%s", got, tc.warn, errOut)
+			}
+		})
+	}
+}
+
+// A normal directory can still hold a private file (e.g. a 0600 token in
+// ~/.config/gh), so adopt looks inside it too.
+func TestE2E_Add_Adopt_WarnsOnPrivateFileInsideDir(t *testing.T) {
+	env := testenv.New(t)
+	t.Setenv("DOTSYNC_CONFIG", env.ConfigPath)
+	env.WriteHome(map[string]string{".config/gh/config.yml": "a\n", ".config/gh/hosts.yml": "token\n"})
+	hosts := filepath.Join(env.HomeDir, ".config/gh/hosts.yml")
+	if err := os.Chmod(hosts, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Dir(hosts), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(env.RepoDir, "gh")
+	rootCmd.SetArgs([]string{"add", "--adopt", src, "~/.config/gh"})
+	var execErr error
+	errOut := captureStderr(func() { execErr = rootCmd.Execute() })
+	if execErr != nil {
+		t.Fatalf("add --adopt: %v", execErr)
+	}
+	want := fmt.Sprintf("warning: %s holds 1 private file(s), e.g. %s (mode 0600); keep them out of git", src, filepath.Join(src, "hosts.yml"))
+	if !strings.Contains(errOut, want) {
+		t.Errorf("stderr should contain %q, got:\n%s", want, errOut)
+	}
+}
+
 func TestE2E_Add_Adopt_TrailingSlashDst(t *testing.T) {
 	env := testenv.New(t)
 	t.Setenv("DOTSYNC_CONFIG", env.ConfigPath)
