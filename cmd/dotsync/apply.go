@@ -46,6 +46,7 @@ func runApply(_ *cobra.Command, args []string) error {
 	}
 	return linker.Apply(entries, linker.ApplyOptions{
 		BackupSuffix: cfg.BackupSuffix,
+		BackupCount:  cfg.BackupCount,
 		Force:        applyForce,
 		NoBackup:     applyNoBackup,
 	})

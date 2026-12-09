@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -35,6 +36,7 @@ type Result struct {
 // ApplyOptions configures Apply behaviour.
 type ApplyOptions struct {
 	BackupSuffix string
+	BackupCount  int  // backups kept per dst; 0 means 1
 	Force        bool // skip per-entry confirmation prompts
 	NoBackup     bool // delete conflicting dst instead of backing it up
 }
@@ -73,7 +75,20 @@ func laterDuplicates(entries []config.Entry) map[int]int {
 	return dups
 }
 
-func inspectDst(e config.Entry, suffix string) Result {
+// backupSlot returns the path of backup slot i: 0 is the newest (dst+suffix).
+func backupSlot(dst, suffix string, i int) string {
+	if i == 0 {
+		return dst + suffix
+	}
+	return dst + suffix + "." + strconv.Itoa(i)
+}
+
+func lstatOK(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+func inspectDst(e config.Entry, suffix string, count int) Result {
 	srcInfo, err := os.Stat(e.Src)
 	if err != nil {
 		return Result{Entry: e, Status: StatusError, Message: fmt.Sprintf("src missing: %v", err)}
@@ -105,7 +120,7 @@ func inspectDst(e config.Entry, suffix string) Result {
 			return Result{Entry: e, Status: StatusError, Message: "unsafe dst parent: " + reason}
 		}
 	}
-	r := inspectResolved(e, srcInfo, suffix)
+	r := inspectResolved(e, srcInfo, suffix, count)
 	if real != e.Src && (r.Status == StatusLink || r.Status == StatusRelink || r.Status == StatusConflict) {
 		r.Message = "src resolves to " + diff.Escape(real) + "\n" + r.Message
 	}
@@ -131,7 +146,7 @@ func untrusted(path string, parent bool) string {
 	return ""
 }
 
-func inspectResolved(e config.Entry, srcInfo os.FileInfo, suffix string) Result {
+func inspectResolved(e config.Entry, srcInfo os.FileInfo, suffix string, count int) Result {
 	info, err := os.Lstat(e.Dst)
 	if os.IsNotExist(err) {
 		return Result{Entry: e, Status: StatusLink, Message: createMessage(e, srcInfo)}
@@ -171,8 +186,8 @@ func inspectResolved(e config.Entry, srcInfo os.FileInfo, suffix string) Result 
 	status := StatusConflict
 	if info.Mode()&os.ModeSymlink != 0 {
 		status = StatusRelink
-	} else if _, err := os.Lstat(e.Dst + suffix); err == nil {
-		header += fmt.Sprintf("backup %s will be overwritten\n", diff.Escape(e.Dst+suffix))
+	} else if oldest := backupSlot(e.Dst, suffix, max(count, 1)-1); lstatOK(oldest) {
+		header += fmt.Sprintf("backup %s will be overwritten\n", diff.Escape(oldest))
 	}
 	return Result{Entry: e, Status: status, OldTarget: oldTarget, Message: header + content}
 }
@@ -188,11 +203,15 @@ func createMessage(e config.Entry, srcInfo os.FileInfo) string {
 }
 
 // Plan returns the evaluated status for every entry without making any changes.
-// backupSuffix (default ".bk") is the suffix apply would back up displaced files with.
-func Plan(entries []config.Entry, backupSuffix ...string) []Result {
-	suffix := ".bk"
-	if len(backupSuffix) > 0 {
-		suffix = backupSuffix[0]
+// Only opts[0].BackupSuffix (default ".bk") and opts[0].BackupCount are used: they
+// describe how apply would back up displaced files.
+func Plan(entries []config.Entry, opts ...ApplyOptions) []Result {
+	suffix, count := ".bk", 1
+	if len(opts) > 0 {
+		if opts[0].BackupSuffix != "" {
+			suffix = opts[0].BackupSuffix
+		}
+		count = opts[0].BackupCount
 	}
 	results := make([]Result, 0, len(entries))
 	dups := laterDuplicates(entries)
@@ -201,15 +220,16 @@ func Plan(entries []config.Entry, backupSuffix ...string) []Result {
 			results = append(results, Result{Entry: e, Status: StatusError, Message: fmt.Sprintf("dst also used by entry %d", id)})
 			continue
 		}
-		results = append(results, inspectDst(e, suffix))
+		results = append(results, inspectDst(e, suffix, count))
 	}
 	return results
 }
 
 // Apply applies entries to the filesystem.
 // With Force=true, skips per-entry confirmation prompts.
-// On conflict, dst is renamed to dst+BackupSuffix (replacing an existing backup) unless
-// NoBackup=true, in which case it is deleted. A displaced symlink is never backed up.
+// On conflict, dst is renamed to dst+BackupSuffix unless NoBackup=true, in which case it
+// is deleted. Up to BackupCount backups are kept: older ones rotate to dst+BackupSuffix+".1",
+// ".2", ... and the oldest is dropped. A displaced symlink is never backed up.
 // Per-entry failures are printed to stderr and processing continues; the returned
 // error summarises how many entries failed.
 // At the prompt, a answers yes for this and every remaining entry; q stops and
@@ -218,6 +238,7 @@ func Apply(entries []config.Entry, opts ApplyOptions) error {
 	failed, linked, unchanged, skipped := 0, 0, 0, 0
 	home, _ := os.UserHomeDir() // "" disables the home-dst check
 	dups := laterDuplicates(entries)
+	n := max(opts.BackupCount, 1)
 loop:
 	for i, e := range entries {
 		if id, ok := dups[i]; ok {
@@ -225,7 +246,7 @@ loop:
 			failed++
 			continue
 		}
-		r := inspectDst(e, opts.BackupSuffix)
+		r := inspectDst(e, opts.BackupSuffix, n)
 
 		switch r.Status {
 		case StatusError:
@@ -237,7 +258,7 @@ loop:
 			continue
 		}
 
-		backup := e.Dst + opts.BackupSuffix
+		oldest := backupSlot(e.Dst, opts.BackupSuffix, n-1)
 		var oldBackup os.FileInfo
 		if r.Status == StatusConflict && !opts.NoBackup {
 			// The old backup is removed (recursively for a dir), so the suffix must
@@ -247,12 +268,20 @@ loop:
 				failed++
 				continue
 			}
-			oldBackup, _ = os.Lstat(backup)
-			if oldBackup != nil && ForeignOwned(oldBackup) {
-				fmt.Fprintf(os.Stderr, "%s %s: backup %s is owned by another user, refusing to overwrite\n", color.Red("error"), diff.Escape(e.Dst), diff.Escape(backup))
+			foreign := ""
+			for i := 0; i < n; i++ {
+				slot := backupSlot(e.Dst, opts.BackupSuffix, i)
+				if fi, err := os.Lstat(slot); err == nil && ForeignOwned(fi) {
+					foreign = slot
+					break
+				}
+			}
+			if foreign != "" {
+				fmt.Fprintf(os.Stderr, "%s %s: backup %s is owned by another user, refusing to overwrite\n", color.Red("error"), diff.Escape(e.Dst), diff.Escape(foreign))
 				failed++
 				continue
 			}
+			oldBackup, _ = os.Lstat(oldest)
 		}
 
 		homeDst := home != "" && config.IsHomeOrAncestor(e.Dst, home)
@@ -289,10 +318,10 @@ loop:
 				break loop
 			}
 			// TOCTOU: dst or its backup may have changed while the prompt waited
-			r2 := inspectDst(e, opts.BackupSuffix)
+			r2 := inspectDst(e, opts.BackupSuffix, n)
 			var nb os.FileInfo
 			if r.Status == StatusConflict && !opts.NoBackup {
-				nb, _ = os.Lstat(backup)
+				nb, _ = os.Lstat(oldest)
 			}
 			if r2.Status != r.Status || r2.OldTarget != r.OldTarget || (r.Status == StatusConflict && !opts.NoBackup && (nb == nil) != (oldBackup == nil)) {
 				fmt.Fprintf(os.Stderr, "%s %s: changed while waiting for confirmation; re-run apply\n", color.Red("error"), diff.Escape(e.Dst))
@@ -338,15 +367,32 @@ loop:
 				if oldBackup.IsDir() {
 					rm = os.RemoveAll
 				}
-				if err := rm(backup); err != nil {
-					fmt.Fprintf(os.Stderr, "remove old backup %s: %v\n", diff.Escape(backup), diff.Escape(err.Error()))
+				if err := rm(oldest); err != nil {
+					fmt.Fprintf(os.Stderr, "remove old backup %s: %v\n", diff.Escape(oldest), diff.Escape(err.Error()))
 					failed++
 					continue
 				}
 				if opts.Force {
-					fmt.Fprintf(os.Stderr, "warning: overwrote backup %s\n", diff.Escape(backup))
+					fmt.Fprintf(os.Stderr, "warning: overwrote backup %s\n", diff.Escape(oldest))
 				}
 			}
+			rotateFailed := false
+			for i := n - 2; i >= 0; i-- {
+				from := backupSlot(e.Dst, opts.BackupSuffix, i)
+				if !lstatOK(from) {
+					continue
+				}
+				if err := os.Rename(from, backupSlot(e.Dst, opts.BackupSuffix, i+1)); err != nil {
+					fmt.Fprintf(os.Stderr, "rotate backup %s: %v\n", diff.Escape(from), diff.Escape(err.Error()))
+					rotateFailed = true
+					break
+				}
+			}
+			if rotateFailed {
+				failed++
+				continue
+			}
+			backup := backupSlot(e.Dst, opts.BackupSuffix, 0)
 			if err := os.Rename(e.Dst, backup); err != nil {
 				fmt.Fprintf(os.Stderr, "backup %s: %v\n", diff.Escape(e.Dst), diff.Escape(err.Error()))
 				failed++

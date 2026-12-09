@@ -914,3 +914,129 @@ func TestApply_CreatedParentsNeverGroupOrWorldWritable(t *testing.T) {
 		t.Errorf("shared/app mode = %o, want no group/world write", fi.Mode().Perm())
 	}
 }
+
+// ---- backup_count rotation ----
+
+func backupEntry(t *testing.T, home map[string]string) (*testenv.Env, config.Entry) {
+	t.Helper()
+	env := testenv.New(t)
+	env.WriteRepo(map[string]string{"files/.zshrc": "# new\n"})
+	env.WriteHome(home)
+	return env, entry(env, "files/.zshrc", ".zshrc")
+}
+
+func applyN(t *testing.T, e config.Entry, n int) string {
+	t.Helper()
+	var err error
+	_, errOut := captureOutput(func() {
+		err = linker.Apply([]config.Entry{e}, linker.ApplyOptions{BackupSuffix: ".bk", Force: true, BackupCount: n})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return errOut
+}
+
+func TestApply_BackupCount2_RotatesAcrossConflicts(t *testing.T) {
+	env, e := backupEntry(t, map[string]string{".zshrc": "v1"})
+	applyN(t, e, 2)
+	env.AssertRegular(t, ".zshrc.bk", "v1")
+
+	if err := os.Remove(filepath.Join(env.HomeDir, ".zshrc")); err != nil {
+		t.Fatal(err)
+	}
+	env.WriteHome(map[string]string{".zshrc": "v2"})
+	applyN(t, e, 2)
+	env.AssertRegular(t, ".zshrc.bk", "v2")
+	env.AssertRegular(t, ".zshrc.bk.1", "v1")
+}
+
+func TestApply_BackupCount2_OldestOverwrittenAndWarns(t *testing.T) {
+	env, e := backupEntry(t, map[string]string{".zshrc": "v3", ".zshrc.bk": "v2", ".zshrc.bk.1": "v1"})
+	errOut := applyN(t, e, 2)
+	env.AssertRegular(t, ".zshrc.bk", "v3")
+	env.AssertRegular(t, ".zshrc.bk.1", "v2")
+	want := "warning: overwrote backup " + filepath.Join(env.HomeDir, ".zshrc.bk.1")
+	if !strings.Contains(errOut, want) {
+		t.Errorf("stderr should contain %q, got %q", want, errOut)
+	}
+}
+
+// With N=3 the oldest slot (.2) exists, so it is removed first; the gap at .1
+// is filled by shifting .bk up.
+func TestApply_BackupCount3_GapInSlots(t *testing.T) {
+	env, e := backupEntry(t, map[string]string{".zshrc": "cur", ".zshrc.bk": "b0", ".zshrc.bk.2": "b2"})
+	applyN(t, e, 3)
+	env.AssertRegular(t, ".zshrc.bk", "cur")
+	env.AssertRegular(t, ".zshrc.bk.1", "b0")
+	env.AssertNotExist(t, ".zshrc.bk.2")
+}
+
+func TestApply_BackupCount2_DirBackups(t *testing.T) {
+	env := testenv.New(t)
+	env.WriteRepo(map[string]string{"files/.cfg/a": "new\n"})
+	env.WriteHome(map[string]string{".cfg/x": "cur\n", ".cfg.bk/y": "prev\n"})
+	applyN(t, entry(env, "files/.cfg", ".cfg"), 2)
+	env.AssertRegular(t, ".cfg.bk/x", "cur\n")
+	env.AssertRegular(t, ".cfg.bk.1/y", "prev\n")
+}
+
+func TestApply_BackupCount2_LeftoverAboveRangeUntouched(t *testing.T) {
+	env, e := backupEntry(t, map[string]string{".zshrc": "cur", ".zshrc.bk": "b0", ".zshrc.bk.5": "old"})
+	applyN(t, e, 2)
+	env.AssertRegular(t, ".zshrc.bk", "cur")
+	env.AssertRegular(t, ".zshrc.bk.1", "b0")
+	env.AssertRegular(t, ".zshrc.bk.5", "old")
+}
+
+func TestApply_BackupCountZeroAndOne_Identical(t *testing.T) {
+	for _, n := range []int{0, 1} {
+		env, e := backupEntry(t, map[string]string{".zshrc": "cur", ".zshrc.bk": "old"})
+		errOut := applyN(t, e, n)
+		env.AssertRegular(t, ".zshrc.bk", "cur")
+		env.AssertNotExist(t, ".zshrc.bk.1")
+		if !strings.Contains(errOut, "warning: overwrote backup "+filepath.Join(env.HomeDir, ".zshrc.bk")) {
+			t.Errorf("count %d: missing overwrite warning, got %q", n, errOut)
+		}
+	}
+}
+
+// Getuid stubbing makes every path look foreign, so this only asserts the
+// contract: a foreign slot fails the entry and nothing moves.
+func TestApply_BackupCount3_ForeignSlot_NothingMoves(t *testing.T) {
+	env, e := backupEntry(t, map[string]string{".zshrc": "cur", ".zshrc.bk": "b0", ".zshrc.bk.1": "b1"})
+
+	old := linker.Getuid
+	linker.Getuid = func() int { return os.Getuid() + 1 }
+	t.Cleanup(func() { linker.Getuid = old })
+
+	var err error
+	captureOutput(func() {
+		err = linker.Apply([]config.Entry{e}, linker.ApplyOptions{BackupSuffix: ".bk", Force: true, BackupCount: 3})
+	})
+	if err == nil {
+		t.Fatal("expected an error for a foreign-owned slot")
+	}
+	env.AssertRegular(t, ".zshrc", "cur")
+	env.AssertRegular(t, ".zshrc.bk", "b0")
+	env.AssertRegular(t, ".zshrc.bk.1", "b1")
+	env.AssertNotExist(t, ".zshrc.bk.2")
+}
+
+func TestPlan_BackupCount2_OldestSlotMessage(t *testing.T) {
+	env, e := backupEntry(t, map[string]string{".zshrc": "cur", ".zshrc.bk": "b0", ".zshrc.bk.1": "b1"})
+	opts := linker.ApplyOptions{BackupSuffix: ".bk", BackupCount: 2}
+	results := linker.Plan([]config.Entry{e}, opts)
+	want := "backup " + filepath.Join(env.HomeDir, ".zshrc.bk.1") + " will be overwritten"
+	if len(results) != 1 || !strings.Contains(results[0].Message, want) {
+		t.Errorf("message should contain %q, got %v", want, results)
+	}
+
+	if err := os.Remove(filepath.Join(env.HomeDir, ".zshrc.bk.1")); err != nil {
+		t.Fatal(err)
+	}
+	results = linker.Plan([]config.Entry{e}, opts)
+	if len(results) != 1 || strings.Contains(results[0].Message, "will be overwritten") {
+		t.Errorf("oldest slot free: message must not warn, got %v", results)
+	}
+}
