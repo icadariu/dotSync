@@ -117,7 +117,8 @@ dotsync moves `dst` to `src` (creating parent directories), records the entry,
 and replaces `dst` with a symlink to it. It refuses if `src` already exists, if
 `dst` is missing or already a symlink, or if the paths overlap. `src` and `dst`
 must be on the same filesystem. If the adopted item has no group or other
-permission bits (e.g. a 0600 `~/.netrc`), `add` prints a `warning:` to stderr:
+permission bits (e.g. a 0600 `~/.netrc`), or is a directory holding such files
+(e.g. a 0600 token inside `~/.config/gh`), `add` prints a `warning:` to stderr:
 it now lives in your repo and should be kept out of git.
 
 ### list / ls

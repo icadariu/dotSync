@@ -154,12 +154,45 @@ func runAdd(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("linking %s -> %s: %w (entry saved; run dotsync apply)", resolvedDst, resolvedSrc, err)
 	}
 	fmt.Printf("adopted %s -> %s\n", diff.Escape(resolvedDst), diff.Escape(resolvedSrc))
-	// No group/other bits usually means secrets (~/.netrc, ~/.ssh): now one git add away from a commit.
-	if moved, err := os.Lstat(resolvedSrc); err == nil && moved.Mode().Perm()&0o077 == 0 {
-		perm := moved.Mode().Perm()
-		fmt.Fprintf(os.Stderr, "warning: %s is private (mode %04o); it now lives in %s, keep it out of git\n", diff.Escape(resolvedDst), perm, diff.Escape(resolvedSrc))
-	}
+	warnPrivate(resolvedDst, resolvedSrc)
 	return nil
+}
+
+// warnPrivate warns when adopted content has no group/other bits, which usually
+// means secrets (~/.netrc, a 0600 token inside ~/.config/gh): now one git add
+// away from a commit. A normal directory is searched for such files.
+func warnPrivate(dst, src string) {
+	root, err := os.Lstat(src)
+	if err != nil {
+		return
+	}
+	if root.Mode().Perm()&0o077 == 0 {
+		fmt.Fprintf(os.Stderr, "warning: %s is private (mode %04o); it now lives in %s, keep it out of git\n", diff.Escape(dst), root.Mode().Perm(), diff.Escape(src))
+		return
+	}
+	if !root.IsDir() {
+		return
+	}
+	var first string
+	var firstMode fs.FileMode
+	count := 0
+	_ = filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || path == src || d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil || info.Mode().Perm()&0o077 != 0 {
+			return nil
+		}
+		if count == 0 {
+			first, firstMode = path, info.Mode().Perm()
+		}
+		count++
+		return nil
+	})
+	if count > 0 {
+		fmt.Fprintf(os.Stderr, "warning: %s holds %d private file(s), e.g. %s (mode %04o); keep them out of git\n", diff.Escape(src), count, diff.Escape(first), firstMode)
+	}
 }
 
 // confirmHomeDst asks before using /, $HOME or a parent of $HOME as dst:
