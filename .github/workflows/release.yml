@@ -61,7 +61,7 @@ jobs:
 
       - name: Set up Go
         if: github.event_name == 'push' || !inputs.dry_run
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
         with:
           # Latest stable Go, so stdlib security fixes arrive without bumping go.mod.
           go-version: 'stable'
@@ -87,7 +87,7 @@ jobs:
         # Exact version, not a '~> v2' float: this step holds contents/id-token/attestations
         # write, so a newly published goreleaser must not run here unreviewed. The version
         # comes from tools/go.mod (Dependabot); go run verifies it against the checksum DB.
-        run: go run github.com/goreleaser/goreleaser/v2@v2.20.2 release --clean
+        run: go run github.com/goreleaser/goreleaser/v2@v2.20.3 release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
