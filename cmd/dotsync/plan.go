@@ -52,7 +52,7 @@ func runPlan(_ *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	results := linker.Plan(entries, cfg.BackupSuffix)
+	results := linker.Plan(entries, linker.ApplyOptions{BackupSuffix: cfg.BackupSuffix, BackupCount: cfg.BackupCount})
 	var buf bytes.Buffer
 	n, changes := 0, 0
 	for _, r := range results {

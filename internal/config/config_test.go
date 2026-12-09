@@ -738,3 +738,43 @@ func TestLoad_RenumbersDuplicateAndMissingIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_BackupCountOutOfRangeErrors(t *testing.T) {
+	for _, v := range []string{"-1", "101"} {
+		cfgPath := writeRawConfig(t, "version: 1\nbackup_count: "+v+"\nentries: []\n")
+		if _, err := config.Load(cfgPath); err == nil || !strings.Contains(err.Error(), "backup_count") {
+			t.Errorf("backup_count %s: want backup_count error, got %v", v, err)
+		}
+	}
+}
+
+func TestLoad_BackupCountValid(t *testing.T) {
+	for raw, want := range map[string]int{"": 0, "backup_count: 0\n": 0, "backup_count: 2\n": 2} {
+		cfgPath := writeRawConfig(t, "version: 1\n"+raw+"entries: []\n")
+		cfg, err := config.Load(cfgPath)
+		if err != nil {
+			t.Fatalf("%q: Load: %v", raw, err)
+		}
+		if cfg.BackupCount != want {
+			t.Errorf("%q: BackupCount = %d, want %d", raw, cfg.BackupCount, want)
+		}
+	}
+}
+
+func TestSave_UnsetBackupCountNotWritten(t *testing.T) {
+	cfgPath := writeRawConfig(t, "version: 1\nentries: []\n")
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := config.Save(cfgPath, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "backup_count") {
+		t.Errorf("saved config gained backup_count:\n%s", data)
+	}
+}

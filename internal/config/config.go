@@ -24,6 +24,7 @@ type Entry struct {
 type Config struct {
 	Version      int     `yaml:"version"`
 	BackupSuffix string  `yaml:"backup_suffix"`
+	BackupCount  int     `yaml:"backup_count,omitempty"`
 	Entries      []Entry `yaml:"entries"`
 }
 
@@ -66,6 +67,9 @@ func Load(path string) (*Config, error) {
 	// apply renames dst to dst+suffix, so a separator would move it elsewhere.
 	if strings.ContainsAny(cfg.BackupSuffix, "/\x00") || cfg.BackupSuffix == "." || cfg.BackupSuffix == ".." {
 		return nil, fmt.Errorf("config %s: invalid backup_suffix %q (must not contain / or be . or ..)", path, cfg.BackupSuffix)
+	}
+	if cfg.BackupCount < 0 || cfg.BackupCount > 100 {
+		return nil, fmt.Errorf("config %s: invalid backup_count %d (must be 1..100, or unset for 1)", path, cfg.BackupCount)
 	}
 	if err := resolvePaths(&cfg); err != nil {
 		return nil, err

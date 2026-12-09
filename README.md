@@ -54,6 +54,7 @@ entries:
   values are still expanded on read, so old configs keep working.
 - `id`: assigned automatically and renumbered `1..N` in file order on every load (so duplicate or missing IDs in a hand-edited file become addressable) and persisted on the next save.
 - `backup_suffix`: suffix appended to files displaced by a symlink (default `.bk`).
+- `backup_count`: how many backups to keep per `dst`, 1..100 (default 1). The newest is `<dst><backup_suffix>`, older ones are `<dst><backup_suffix>.1` .. `.<N-1>`; leftovers above that range are never touched.
 
 ## Commands
 
@@ -182,11 +183,13 @@ source — including per-file diffs when both are directories.
 
 Creates or updates symlinks. Prompts per entry by default; `--force` / `-f`
 skips prompts. On conflict, the existing destination is backed up to
-`<dst><backup_suffix>` before the symlink is created. Only one backup is kept:
-if it already exists, plan and the apply prompt say `backup <path> will be
-overwritten`, and it is replaced on yes. With `--force` it is replaced
-immediately and apply prints `warning: overwrote backup <path>` to stderr. A
-backup owned by another user is never replaced; that entry fails. A symlink
+`<dst><backup_suffix>` before the symlink is created. `backup_count` backups are
+kept, rotated oldest-out (the newest backup moves to `.1`, and so on). When the
+oldest slot already exists, plan and the apply prompt say `backup <path> will be
+overwritten`, the prompt defaults to `n`, and it is dropped on yes. With `--force`
+it is dropped immediately and apply prints `warning: overwrote backup <path>` to
+stderr. If any backup slot is owned by another user, that entry fails and
+nothing is moved. A symlink
 pointing elsewhere is simply re-pointed, with no backup. Pass `--no-backup` to delete the conflicting destination
 instead of backing it up; with `--no-backup` the prompt for a conflicting real
 file defaults to `n`, a non-empty directory is refused rather than deleted, and
@@ -208,7 +211,7 @@ when a displaced file was backed up, or `(was -> <old target>)` when a symlink w
 Removes the symlinks at `dst` for the given entry IDs (all entries if none)
 without touching the config or `src`. A link is removed only if it points at
 the entry's `src`; real files and foreign links are left in place with a note.
-Asks for confirmation unless `--force`. With `--restore`, `<dst><backup_suffix>` is moved
+Asks for confirmation unless `--force`. With `--restore`, the newest backup `<dst><backup_suffix>` (never `.1` and older) is moved
 back to `dst`; it is refused if owned by another user. Exits 1 if any entry failed; the rest are still processed.
 
 ### --version
