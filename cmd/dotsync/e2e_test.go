@@ -1554,6 +1554,36 @@ func TestE2E_Add_Adopt_MovesAndLinks(t *testing.T) {
 	}
 }
 
+// A private file adopted into the repo is one git add away from being
+// committed, so adopt warns; a normal file gets no warning.
+func TestE2E_Add_Adopt_WarnsOnPrivateFile(t *testing.T) {
+	for _, tc := range []struct {
+		mode os.FileMode
+		warn bool
+	}{{0o600, true}, {0o644, false}} {
+		t.Run(tc.mode.String(), func(t *testing.T) {
+			env := testenv.New(t)
+			t.Setenv("DOTSYNC_CONFIG", env.ConfigPath)
+			env.WriteHome(map[string]string{".netrc": "machine x\n"})
+			dst := filepath.Join(env.HomeDir, ".netrc")
+			if err := os.Chmod(dst, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			src := filepath.Join(env.RepoDir, "netrc/.netrc")
+			rootCmd.SetArgs([]string{"add", "--adopt", src, "~/.netrc"})
+			var execErr error
+			errOut := captureStderr(func() { execErr = rootCmd.Execute() })
+			if execErr != nil {
+				t.Fatalf("add --adopt: %v", execErr)
+			}
+			want := fmt.Sprintf("warning: %s is private (mode %04o); it now lives in %s, keep it out of git", dst, tc.mode, src)
+			if got := strings.Contains(errOut, want); got != tc.warn {
+				t.Errorf("warning present = %v, want %v; stderr:\n%s", got, tc.warn, errOut)
+			}
+		})
+	}
+}
+
 func TestE2E_Add_Adopt_TrailingSlashDst(t *testing.T) {
 	env := testenv.New(t)
 	t.Setenv("DOTSYNC_CONFIG", env.ConfigPath)

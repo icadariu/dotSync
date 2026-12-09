@@ -154,6 +154,11 @@ func runAdd(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("linking %s -> %s: %w (entry saved; run dotsync apply)", resolvedDst, resolvedSrc, err)
 	}
 	fmt.Printf("adopted %s -> %s\n", diff.Escape(resolvedDst), diff.Escape(resolvedSrc))
+	// No group/other bits usually means secrets (~/.netrc, ~/.ssh): now one git add away from a commit.
+	if moved, err := os.Lstat(resolvedSrc); err == nil && moved.Mode().Perm()&0o077 == 0 {
+		perm := moved.Mode().Perm()
+		fmt.Fprintf(os.Stderr, "warning: %s is private (mode %04o); it now lives in %s, keep it out of git\n", diff.Escape(resolvedDst), perm, diff.Escape(resolvedSrc))
+	}
 	return nil
 }
 
