@@ -31,7 +31,7 @@ go test ./cmd/dotsync    -run TestE2E_Sort                -v
 
 The codebase is two layers:
 
-- **`cmd/dotsync/*.go`** — one file per cobra subcommand (`add`, `delete`, `edit`, `list`, `plan`, `apply`, `sort`, `version`, `completion`, …). Each command auto-registers itself in an `init()` that calls `rootCmd.AddCommand(...)`. To add a subcommand, drop a new file in this directory following the same pattern; no central registry to edit.
+- **`cmd/dotsync/*.go`** — one file per cobra subcommand (`add`, `delete`, `edit`, `list`, `plan`, `apply`, `sort`, `unlink`, `completion`, …). Each command auto-registers itself in an `init()` that calls `rootCmd.AddCommand(...)`. To add a subcommand, drop a new file in this directory following the same pattern; no central registry to edit.
 - **`internal/`** — pure logic, no cobra:
   - `config` — `Config`/`Entry` structs, `Load`/`Save`, path resolution (`ResolvePath`, `expandHome`), `NormalizeIDs`, `SortEntriesBySrc`. Stored `src`/`dst` are always absolute on disk; `$HOME` / `~/` are still expanded on read for back-compat.
   - `linker` — the reconciliation engine. Classifies each entry into a `Status` (`StatusOK`, `StatusLink`, `StatusRelink`, `StatusConflict`, `StatusError`). Both `plan` and `apply` are thin shells around this — change behavior here, not in the cobra files.
