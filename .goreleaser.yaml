@@ -31,10 +31,12 @@ checksum:
   name_template: checksums.txt
 
 # The GitHub release notes are the changelog: grouped Conventional Commit
-# subjects since the previous tag.
+# subjects since the previous tag, newest first (no `sort`: the order of
+# git log). abbrev -1 leaves the commit hash out: with `use: git` it is the
+# full 40 characters, and each subject ends in its PR number anyway.
 changelog:
   use: git
-  sort: asc
+  abbrev: -1
   filters:
     exclude:
       - '^(docs|test|ci|chore|build|style)(\(.+\))?!?:'
